@@ -1,7 +1,7 @@
 import { invoke } from '@tauri-apps/api/core'
 import type {
   Account, ChangedFile, CloneOpts, Commit, CommitDetails, CommitOpts, FileEntry, FlowConfig,
-  Identity, LogOpts, PushOpts, Refs, RemoteProbe, RemoteRepo, RepoInfo, SshKey, Startup, Summary,
+  Identity, LogOpts, PushOpts, Refs, RemoteProbe, RemoteRepo, RepoInfo, SshKey, Startup, Summary, Worktree,
 } from './types'
 
 export const inTauri = () => '__TAURI_INTERNALS__' in window
@@ -88,5 +88,10 @@ export const api = {
   getIdentity: (path: string | null) => invoke<Identity>('get_identity', { path }),
   setIdentity: (name: string, email: string) => invoke<void>('set_identity', { name, email }),
   openTerminal: (path: string) => invoke<void>('open_terminal', p(path)),
+  worktreeList: (path: string) => invoke<Worktree[]>('worktree_list', p(path)),
+  worktreeAdd: (path: string, dir: string, branch: string, newBranch: boolean, start: string | null) =>
+    invoke<string>('worktree_add', { path, dir, branch, newBranch, start }),
+  worktreeRemove: (path: string, dir: string, force: boolean) => invoke<string>('worktree_remove', { path, dir, force }),
+  worktreePrune: (path: string) => invoke<string>('worktree_prune', p(path)),
   openInFiles: (path: string) => invoke<void>('open_in_files', p(path)),
 }

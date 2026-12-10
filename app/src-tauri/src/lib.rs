@@ -62,6 +62,10 @@ pub fn run() {
       git::ignore_add,
       git::get_identity,
       git::set_identity,
+      git::worktree_list,
+      git::worktree_add,
+      git::worktree_remove,
+      git::worktree_prune,
       git::open_terminal,
       git::open_in_files,
     ])

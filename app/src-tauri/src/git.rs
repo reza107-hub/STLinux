@@ -1337,14 +1337,107 @@ fn spawn_detached(mut c: Command) -> bool {
     c.spawn().is_ok()
 }
 
+#[derive(Serialize, Clone, Debug, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct Worktree {
+    pub path: String,
+    pub head: String,
+    /// short branch name; empty when detached or bare
+    pub branch: String,
+    pub bare: bool,
+    pub locked: bool,
+    pub prunable: bool,
+}
+
+fn parse_worktrees(out: &str) -> Vec<Worktree> {
+    let mut list = Vec::new();
+    for block in out.split("\n\n") {
+        let mut w = Worktree::default();
+        for line in block.lines() {
+            let (k, v) = line.split_once(' ').unwrap_or((line, ""));
+            match k {
+                "worktree" => w.path = v.to_string(),
+                "HEAD" => w.head = v.to_string(),
+                "branch" => w.branch = v.trim_start_matches("refs/heads/").to_string(),
+                "bare" => w.bare = true,
+                "locked" => w.locked = true,
+                "prunable" => w.prunable = true,
+                _ => {}
+            }
+        }
+        if !w.path.is_empty() {
+            list.push(w);
+        }
+    }
+    list
+}
+
+#[tauri::command]
+pub async fn worktree_list(path: String) -> Result<Vec<Worktree>, String> {
+    blocking(move || Ok(parse_worktrees(&run(&path, &["worktree", "list", "--porcelain"])?))).await
+}
+
+/// `new_branch`: create `branch` (from `start`, or HEAD) in the new worktree;
+/// otherwise check out the existing `branch` there.
+#[tauri::command]
+pub async fn worktree_add(path: String, dir: String, branch: String, new_branch: bool, start: Option<String>) -> Result<String, String> {
+    blocking(move || {
+        ensure_not_flag(&dir)?;
+        ensure_not_flag(&branch)?;
+        let mut a: Vec<String> = vec!["worktree".into(), "add".into()];
+        if new_branch {
+            a.push("-b".into());
+            a.push(branch);
+            a.push("--".into());
+            a.push(dir);
+            if let Some(s) = start.filter(|s| !s.trim().is_empty()) {
+                ensure_not_flag(&s)?;
+                a.push(s);
+            }
+        } else {
+            a.push("--".into());
+            a.push(dir);
+            a.push(branch);
+        }
+        let r: Vec<&str> = a.iter().map(|s| s.as_str()).collect();
+        run_all(&path, &[], &r)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn worktree_remove(path: String, dir: String, force: bool) -> Result<String, String> {
+    blocking(move || {
+        let mut a = vec!["worktree", "remove"];
+        if force {
+            a.push("--force");
+        }
+        a.push("--");
+        a.push(&dir);
+        run_all(&path, &[], &a)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn worktree_prune(path: String) -> Result<String, String> {
+    blocking(move || run_all(&path, &[], &["worktree", "prune", "-v"])).await
+}
+
 #[tauri::command]
 pub async fn open_terminal(path: String) -> Result<(), String> {
     blocking(move || {
+        // Ask for a new window with the folder explicitly: single-instance
+        // terminals (Ptyxis, GNOME Terminal) otherwise just focus the open
+        // window and ignore our working directory.
+        let dir = format!("--working-directory={path}");
         let tries: Vec<(&str, Vec<&str>)> = vec![
-            ("x-terminal-emulator", vec![]),
-            ("gnome-terminal", vec!["--working-directory", &path]),
+            ("ptyxis", vec!["--new-window", &dir]),
+            ("gnome-terminal", vec!["--window", &dir]),
+            ("kgx", vec![&dir]),
             ("konsole", vec!["--workdir", &path]),
             ("xfce4-terminal", vec!["--working-directory", &path]),
+            ("x-terminal-emulator", vec![]),
             ("xterm", vec![]),
         ];
         for (bin, args) in tries {
@@ -1699,4 +1792,26 @@ mod tests {
         assert_eq!(run(&dest, &["rev-list", "--count", "HEAD"]).unwrap().trim(), "1");
         assert!(block_on(clone_repo(src, dest, Some(CloneOpts { branch: Some("--x".into()), ..Default::default() }))).is_err());
     }
+
+    #[test]
+    fn worktree_add_list_remove() {
+        let d = std::env::temp_dir().join(format!("stl-wt-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let repo = d.join("main");
+        let repo_s = repo.to_string_lossy().to_string();
+        std::fs::create_dir_all(&repo).unwrap();
+        run(&repo_s, &["init", "-q", "-b", "main"]).unwrap();
+        run(&repo_s, &["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "x"]).unwrap();
+        let wt = d.join("feature").to_string_lossy().to_string();
+        block_on(worktree_add(repo_s.clone(), wt.clone(), "feat".into(), true, None)).unwrap();
+        let l = block_on(worktree_list(repo_s.clone())).unwrap();
+        assert_eq!(l.len(), 2);
+        assert_eq!(l[1].branch, "feat");
+        assert!(block_on(worktree_add(repo_s.clone(), "--evil".into(), "x".into(), true, None)).is_err());
+        block_on(worktree_remove(repo_s.clone(), wt, false)).unwrap();
+        assert_eq!(block_on(worktree_list(repo_s.clone())).unwrap().len(), 1);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
 }

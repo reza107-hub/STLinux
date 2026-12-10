@@ -172,7 +172,9 @@ function CommitList({ commits, graph, graphWidth, selected, onSelect, onContext,
 }
 
 function CommitDetail({ sha }: { sha: string }) {
+  const app = useApp()
   const { path } = useRepo()
+  const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null)
   const [details, setDetails] = useState<CommitDetails | null>(null)
   const [files, setFiles] = useState<ChangedFile[]>([])
   const [file, setFile] = useState<string | null>(null)
@@ -250,6 +252,19 @@ function CommitDetail({ sha }: { sha: string }) {
               role="option"
               aria-selected={f.path === file}
               onClick={() => setFile(f.path)}
+              onContextMenu={(e) => {
+                e.preventDefault()
+                setFile(f.path)
+                const copy = (text: string) => () => void navigator.clipboard.writeText(text).then(() => app.notify('ok', 'Path copied'))
+                setMenu({
+                  x: e.clientX,
+                  y: e.clientY,
+                  items: [
+                    { label: 'Copy Relative Path', onClick: copy(f.path) },
+                    { label: 'Copy Full Path', onClick: copy(`${path.replace(/\/+$/, '')}/${f.path}`) },
+                  ],
+                })
+              }}
               className={'flex h-6 cursor-default items-center gap-2 px-2 ' + (f.path === file ? 'bg-selection text-foreground-strong' : 'hover:bg-hover')}
             >
               <span className={'w-4 shrink-0 text-center font-mono font-bold ' + (STATUS_CLS[f.status] ?? 'text-muted')}>{f.status}</span>
@@ -264,6 +279,7 @@ function CommitDetail({ sha }: { sha: string }) {
           <DiffView repoPath={path} diff={diff} loading={loading} mode="commit" fileLabel={file ?? undefined} />
         </div>
       </div>
+      {menu && <ContextMenu x={menu.x} y={menu.y} items={menu.items} onClose={() => setMenu(null)} />}
     </div>
   )
 }

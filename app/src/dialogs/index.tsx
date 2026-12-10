@@ -4,7 +4,8 @@ import { Button, Check, Field, Modal, inputCls } from '../components/ui'
 import { api } from '../lib/api'
 import { errText } from '../lib/format'
 import { useApp } from '../lib/store'
-import type { FileEntry, FlowConfig, Identity, Refs } from '../lib/types'
+import { open as pickDir } from '@tauri-apps/plugin-dialog'
+import type { FileEntry, FlowConfig, Identity, Refs, Worktree } from '../lib/types'
 
 type P = Record<string, unknown>
 const str = (v: unknown) => (typeof v === 'string' ? v : '')
@@ -478,6 +479,112 @@ function RepoSettingsDialog({ p }: { p: P }) {
   )
 }
 
+// ---------------------------------------------------------------- worktrees
+
+function WorktreeDialog({ p }: { p: P }) {
+  const app = useApp()
+  const path = str(p.path)
+  const refs = useRefs(path)
+  const [list, setList] = useState<Worktree[] | null>(null)
+  const [isNew, setIsNew] = useState(true)
+  const [branch, setBranch] = useState('')
+  const [dir, setDir] = useState('')
+  const [dirEdited, setDirEdited] = useState(false)
+  const [force, setForce] = useState(false)
+  const reload = () => void api.worktreeList(path).then(setList).catch((e) => app.notify('error', errText(e)))
+  useEffect(reload, [path]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // The main worktree is always listed first by git.
+  const main = list?.[0]?.path ?? path
+  const parent = main.replace(/\/+$/, '').replace(/\/[^/]*$/, '')
+  const repoName = main.replace(/\/+$/, '').split('/').pop() ?? 'repo'
+  const suggested = branch.trim() ? `${parent}/${repoName}-${branch.trim().replace(/[^\w.-]+/g, '-')}` : ''
+  const target = dirEdited ? dir : suggested
+  const used = new Set((list ?? []).map((w) => w.branch))
+  const free = (refs?.local ?? []).map((b) => b.name).filter((b) => !used.has(b))
+
+  const act = async (label: string, fn: () => Promise<string>) => {
+    try {
+      await fn()
+      app.notify('ok', label)
+      reload()
+      app.bump()
+    } catch (e) {
+      app.openDialog('error', { title: `${label} failed`, text: errText(e) })
+    }
+  }
+  const add = () =>
+    void act('Worktree added', () => api.worktreeAdd(path, target.trim(), branch.trim(), isNew, null)).then(() => {
+      setBranch('')
+      setDir('')
+      setDirEdited(false)
+    })
+  const browse = async () => {
+    const d = await pickDir({ directory: true, multiple: false, title: 'Worktree folder' })
+    if (typeof d === 'string') {
+      setDir(d)
+      setDirEdited(true)
+    }
+  }
+
+  return (
+    <Modal title="Worktrees" width={640} onClose={app.closeDialog} footer={
+      <>
+        <Button onClick={() => void act('Pruned stale worktrees', () => api.worktreePrune(path))}>Prune Stale</Button>
+        <Button variant="primary" onClick={app.closeDialog}>Close</Button>
+      </>
+    }>
+      {list === null && <p className="text-muted">Loading...</p>}
+      {(list ?? []).map((w, i) => (
+        <div key={w.path} className="mb-1.5 flex items-center gap-2 rounded border border-border px-2 py-1.5">
+          <div className="min-w-0 flex-1">
+            <div className="truncate font-semibold text-foreground-strong" title={w.path}>
+              {w.branch || (w.bare ? '(bare)' : `detached at ${w.head.slice(0, 7)}`)}
+              {i === 0 && <span className="ml-2 font-normal text-muted">main</span>}
+              {w.path === path && <span className="ml-2 font-normal text-muted">this tab</span>}
+              {w.locked && <span className="ml-2 font-normal text-warning">locked</span>}
+              {w.prunable && <span className="ml-2 font-normal text-danger">missing</span>}
+            </div>
+            <div className="truncate text-muted selectable" title={w.path}>{w.path}</div>
+          </div>
+          {!w.bare && !w.prunable && w.path !== path && (
+            <Button className="h-6" onClick={() => { app.closeDialog(); void app.openRepoPath(w.path) }}>Open</Button>
+          )}
+          {i > 0 && (
+            <Button className="h-6" variant="danger" onClick={() => void act('Worktree removed', () => api.worktreeRemove(path, w.path, force))}>Remove</Button>
+          )}
+        </div>
+      ))}
+      {(list?.length ?? 0) > 1 && <Check checked={force} onChange={setForce}>Force remove (discards uncommitted changes in that worktree)</Check>}
+
+      <h3 className="mb-2 mt-4 font-semibold text-foreground-strong">Add worktree</h3>
+      <div className="mb-2 flex gap-4">
+        <label className="flex items-center gap-1.5"><input type="radio" checked={isNew} onChange={() => { setIsNew(true); setBranch('') }} />New branch</label>
+        <label className="flex items-center gap-1.5"><input type="radio" checked={!isNew} onChange={() => { setIsNew(false); setBranch(free[0] ?? '') }} />Existing branch</label>
+      </div>
+      <Field label="Branch" hint={isNew ? 'Created from the current commit.' : 'A branch can only be checked out in one worktree.'}>
+        {isNew ? (
+          <input autoFocus className={inputCls} placeholder="feature/my-work" value={branch} onChange={(e) => setBranch(e.target.value)} />
+        ) : (
+          <select className={inputCls} value={branch} onChange={(e) => setBranch(e.target.value)}>
+            {free.length === 0 && <option value="">No free branches</option>}
+            {free.map((b) => <option key={b} value={b}>{b}</option>)}
+          </select>
+        )}
+      </Field>
+      <Field label="Folder">
+        <div className="flex gap-2">
+          <input className={inputCls} value={target} onChange={(e) => { setDir(e.target.value); setDirEdited(true) }} />
+          <Button onClick={() => void browse()}>Browse...</Button>
+        </div>
+      </Field>
+      <div className="flex justify-end">
+        <Button variant="primary" disabled={!branch.trim() || !target.trim()} onClick={add}>Add Worktree</Button>
+      </div>
+    </Modal>
+  )
+}
+
 // ---------------------------------------------------------------- preferences
 
 function PrefsDialog() {
@@ -562,6 +669,7 @@ export default function DialogHost() {
     case 'discard': return <DiscardDialog p={p} />
     case 'ignore': return <IgnoreDialog p={p} />
     case 'flow': return <FlowDialog p={p} />
+    case 'worktrees': return <WorktreeDialog p={p} />
     case 'repo-settings': return <RepoSettingsDialog p={p} />
     case 'prefs': return <PrefsDialog />
     default: return null

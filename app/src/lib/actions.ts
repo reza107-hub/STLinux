@@ -29,6 +29,7 @@ export function useActions() {
     stash: need((p) => app.openDialog('stash', { path: p })),
     discardAll: need((p) => app.openDialog('discard', { path: p, all: true })),
     tag: need((p) => app.openDialog('tag', { path: p })),
+    worktrees: need((p) => app.openDialog('worktrees', { path: p })),
     flow: need((p) => app.openDialog('flow', { path: p })),
     terminal: need((p) => void api.openTerminal(p).catch((e) => app.notify('error', String(e)))),
     files: need((p) => void api.openInFiles(p).catch((e) => app.notify('error', String(e)))),

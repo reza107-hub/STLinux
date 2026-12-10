@@ -105,4 +105,13 @@ export type FlowConfig = {
 export type Identity = { name: string; email: string }
 
 export type CloneOpts = { branch?: string; depth?: number; recurseSubmodules?: boolean; noHardlinks?: boolean }
+export type Worktree = {
+  path: string
+  head: string
+  branch: string
+  bare: boolean
+  locked: boolean
+  prunable: boolean
+}
+
 export type RemoteProbe = { branches: string[]; defaultBranch: string | null }

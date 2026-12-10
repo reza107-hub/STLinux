@@ -3,6 +3,7 @@ import {
   ArrowDownToLine,
   ArrowUpFromLine,
   CloudDownload,
+  FolderGit2,
   FolderOpen,
   GitBranch,
   GitCommitHorizontal,
@@ -39,6 +40,7 @@ export default function Toolbar() {
     [
       { id: 'branch', label: 'Branch', icon: GitBranch, tip: 'Create or manage branches', run: a.branch },
       { id: 'merge', label: 'Merge', icon: GitMerge, tip: 'Merge a branch into the current one', run: a.merge },
+      { id: 'worktree', label: 'Worktree', icon: FolderGit2, tip: 'Worktrees: other folders checked out from this repository', run: a.worktrees },
     ],
     [{ id: 'stash', label: 'Stash', icon: Archive, tip: 'Stash changes (Ctrl+Shift+S)', run: a.stash }],
     [
